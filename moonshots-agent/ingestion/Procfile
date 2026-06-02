@@ -1,0 +1,3 @@
+# Railway/Heroku-style process definition.
+# "worker" because this is a long-running background poller, not a web server.
+worker: python main.py

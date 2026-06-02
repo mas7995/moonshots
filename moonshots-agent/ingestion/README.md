@@ -59,6 +59,35 @@ To run it as a continuous poller (the normal mode), just leave `RUN_ONCE=false` 
 `python main.py`. It will check for new episodes every hour (configurable via
 `POLL_INTERVAL`).
 
+### Backfilling the back catalogue (important for first-time setup)
+
+The poller above only sees the **~15 most recent uploads** (that's all the RSS feed
+contains). To populate your library with the past episodes you'll upload to a Claude
+Project, use the one-time backfill tool, which lists the channel's full history and runs
+each video through the same pipeline:
+
+```bash
+# Grab the most recent 100 episodes (recommended for a fresh Claude Project)
+python backfill.py --limit 100
+
+# Or grab the entire back catalogue
+python backfill.py
+```
+
+Backfill respects `processed_ids.json`, so it's safe to re-run and resumable if
+interrupted — already-saved episodes are skipped. After it finishes, your
+`transcripts/` folder is ready to upload. Run the hourly poller (`main.py`) afterward to
+keep it current going forward.
+
+### Running the tests
+
+The speaker-detection and guest-extraction logic has an offline test suite:
+
+```bash
+pip install pytest
+python -m pytest -q
+```
+
 ### A note on speaker detection
 
 The agent tags each line by speaker so the consultant knows whose words are whose.
@@ -214,10 +243,13 @@ Paste that ID into the `CHANNEL_ID` variable and the agent does the rest.
 ```
 moonshots-agent/
   ingestion/
-    main.py            # Orchestrator + polling loop
+    main.py            # Orchestrator + polling loop (live updates)
+    backfill.py        # One-time tool to fetch the full channel history
+    pipeline.py        # Shared "process one video" logic (used by both)
     fetcher.py         # Reads the RSS feed and pulls transcripts
     processor.py       # Speaker detection and transcript tagging
     storage.py         # Writes .txt files and tracks processed IDs
+    test_processor.py  # Offline unit tests for the detection logic
     requirements.txt   # Python dependencies
     Procfile           # Tells Railway how to run the worker
     .env.example       # Copy to .env for local config

@@ -29,17 +29,9 @@ try:
 except ImportError:
     pass
 
-from fetcher import fetch_feed_videos, fetch_transcript
-from processor import (
-    detect_guest_from_text,
-    extract_primary_guest,
-    tag_transcript,
-)
-from storage import (
-    load_processed_ids,
-    save_processed_ids,
-    write_transcript_file,
-)
+from fetcher import fetch_feed_videos
+from pipeline import WRITTEN, process_video
+from storage import load_processed_ids, save_processed_ids
 
 # ---------------------------------------------------------------------------
 # Configuration - every value comes from an environment variable with a sane
@@ -96,36 +88,9 @@ def process_new_videos() -> int:
             log.debug("Already processed %s; skipping", meta.video_id)
             continue
 
-        log.info("Processing new video %s - '%s'", meta.video_id, meta.title)
-
-        # Pull captions. If there are none, we still mark it processed so we do
-        # not retry a transcript-less video on every single cycle forever.
-        chunks = fetch_transcript(meta.video_id)
-        if chunks is None:
-            log.warning("Skipping %s (no transcript). Marking as processed.", meta.video_id)
-            processed.add(meta.video_id)
-            continue
-
-        # Figure out the guest: try the title first, then fall back to spoken
-        # intro cues inside the transcript itself.
-        guest = extract_primary_guest(meta.title)
-        if not guest:
-            guest = detect_guest_from_text(chunks)
-        if guest:
-            log.info("Detected primary guest for %s: %s", meta.video_id, guest)
-
-        # Tag the transcript by speaker (labels if present, else conversational cues).
-        segments = tag_transcript(chunks, guest)
-
-        # Write the formatted file to disk.
-        path = write_transcript_file(OUTPUT_DIR, meta, guest, segments)
-        if path is None:
-            # Write failed - do NOT mark processed, so we retry next cycle.
-            log.error("Did not write %s; will retry next cycle", meta.video_id)
-            continue
-
-        processed.add(meta.video_id)
-        new_count += 1
+        # All the fetch/tag/save work lives in the shared pipeline.
+        if process_video(meta, OUTPUT_DIR, processed) == WRITTEN:
+            new_count += 1
 
     # Persist the updated set once per pass.
     save_processed_ids(PROCESSED_IDS_PATH, processed)

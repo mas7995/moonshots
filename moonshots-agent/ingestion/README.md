@@ -59,6 +59,24 @@ To run it as a continuous poller (the normal mode), just leave `RUN_ONCE=false` 
 `python main.py`. It will check for new episodes every hour (configurable via
 `POLL_INTERVAL`).
 
+### A note on speaker detection
+
+The agent tags each line by speaker so the consultant knows whose words are whose.
+It works in two tiers:
+
+1. **Exact labels** — if a transcript contains `Peter:` / `Salim:` style labels
+   (common in human-edited captions), those are trusted directly.
+2. **Conversational cues** — YouTube *auto*-captions are lowercase and carry no
+   labels, so the agent falls back to cues: a host-style opening ("welcome to
+   moonshots...") is tagged **Peter**, and explicit mic hand-offs ("let me bring in
+   Salim", "over to you Daniel") switch the active speaker. The primary guest is
+   pulled from the title, or from spoken intros like "my guest today is...".
+
+When neither tier can confidently attribute a passage, it is honestly labelled
+`[unknown]` rather than guessed. Expect more `[unknown]` on auto-captioned episodes
+than on professionally captioned ones — that's by design, so the knowledge base
+never carries fabricated attributions.
+
 ### Configuration (all via environment variables)
 
 | Variable             | What it does                                          | Default                          |

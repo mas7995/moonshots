@@ -30,7 +30,11 @@ except ImportError:
     pass
 
 from fetcher import fetch_feed_videos, fetch_transcript
-from processor import extract_primary_guest, tag_transcript
+from processor import (
+    detect_guest_from_text,
+    extract_primary_guest,
+    tag_transcript,
+)
 from storage import (
     load_processed_ids,
     save_processed_ids,
@@ -102,10 +106,15 @@ def process_new_videos() -> int:
             processed.add(meta.video_id)
             continue
 
-        # Figure out the guest and tag the transcript by speaker.
+        # Figure out the guest: try the title first, then fall back to spoken
+        # intro cues inside the transcript itself.
         guest = extract_primary_guest(meta.title)
+        if not guest:
+            guest = detect_guest_from_text(chunks)
         if guest:
             log.info("Detected primary guest for %s: %s", meta.video_id, guest)
+
+        # Tag the transcript by speaker (labels if present, else conversational cues).
         segments = tag_transcript(chunks, guest)
 
         # Write the formatted file to disk.

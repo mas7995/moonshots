@@ -72,7 +72,15 @@ python backfill.py --limit 100
 
 # Or grab the entire back catalogue
 python backfill.py
+
+# Point it at a specific channel (handle, full URL, or UC... ID all work):
+python backfill.py --channel @peterdiamandis --limit 100
 ```
+
+By default the backfill targets **@peterdiamandis** (the Moonshots channel). When it
+runs, it prints the channel's real ID as `Resolved channel ID: UC...` — copy that value
+into `CHANNEL_ID` in your `.env` so the hourly poller (`main.py`) can use it, since the
+RSS feed the poller reads only accepts a `UC...` ID.
 
 Backfill respects `processed_ids.json`, so it's safe to re-run and resumable if
 interrupted — already-saved episodes are skipped. After it finishes, your

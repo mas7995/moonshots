@@ -50,8 +50,10 @@ except ImportError:  # pragma: no cover - environment-dependent
 log = logging.getLogger("moonshots.backfill")
 
 # Same config source as main.py - environment variables with sane defaults.
-DEFAULT_CHANNEL_ID = "UCDtmlCB1GaFaMmhEMQOmMUg"
-CHANNEL_ID = os.environ.get("CHANNEL_ID", DEFAULT_CHANNEL_ID)
+# CHANNEL can be a handle ("@peterdiamandis"), a full channel URL, or a UC... ID.
+# The handle is the most reliable, so it is the default here.
+DEFAULT_CHANNEL = "@peterdiamandis"
+CHANNEL = os.environ.get("CHANNEL") or os.environ.get("CHANNEL_ID") or DEFAULT_CHANNEL
 OUTPUT_DIR = os.environ.get("OUTPUT_DIR", "transcripts")
 PROCESSED_IDS_PATH = os.environ.get("PROCESSED_IDS_PATH", "processed_ids.json")
 
@@ -66,7 +68,28 @@ def configure_logging() -> None:
     )
 
 
-def list_channel_videos(channel_id: str, limit: Optional[int]) -> List[VideoMeta]:
+def build_channel_url(channel: str) -> str:
+    """
+    Turn whatever the user gave us into a channel "videos" URL that yt-dlp
+    understands. Accepts three forms:
+
+      * a full URL         -> used as-is (we just ensure it ends in /videos)
+      * a handle "@name"   -> https://www.youtube.com/@name/videos
+      * a UC... channel ID -> https://www.youtube.com/channel/UC.../videos
+      * a bare name        -> treated as a handle
+    """
+    channel = channel.strip()
+    if channel.startswith("http"):
+        return channel.rstrip("/") + ("" if channel.rstrip("/").endswith("/videos") else "/videos")
+    if channel.startswith("@"):
+        return f"https://www.youtube.com/{channel}/videos"
+    if channel.startswith("UC") and len(channel) == 24:
+        return f"https://www.youtube.com/channel/{channel}/videos"
+    # Anything else: assume it's a handle typed without the leading "@".
+    return f"https://www.youtube.com/@{channel}/videos"
+
+
+def list_channel_videos(channel: str, limit: Optional[int]) -> List[VideoMeta]:
     """
     Return the channel's videos (newest first) as VideoMeta objects.
 
@@ -79,7 +102,7 @@ def list_channel_videos(channel_id: str, limit: Optional[int]) -> List[VideoMeta
         return []
 
     # The channel's "videos" tab lists uploads newest-first.
-    url = f"https://www.youtube.com/channel/{channel_id}/videos"
+    url = build_channel_url(channel)
 
     # extract_flat avoids downloading each video; playlistend caps the count so we
     # don't enumerate thousands of videos when the user only wants the recent N.
@@ -92,13 +115,18 @@ def list_channel_videos(channel_id: str, limit: Optional[int]) -> List[VideoMeta
     if limit:
         options["playlistend"] = limit
 
-    log.info("Listing videos for channel %s (limit=%s)", channel_id, limit or "all")
+    log.info("Listing videos from %s (limit=%s)", url, limit or "all")
     try:
         with YoutubeDL(options) as ydl:
             info = ydl.extract_info(url, download=False)
     except Exception as exc:  # noqa: BLE001 - never crash; report and return empty
         log.error("yt-dlp failed to list channel videos: %s", exc)
         return []
+
+    # Surface the real UC... channel ID so it can be used for the RSS poller.
+    resolved = (info or {}).get("channel_id") or (info or {}).get("uploader_id")
+    if resolved:
+        log.info("Resolved channel ID: %s (use this as CHANNEL_ID for the poller)", resolved)
 
     entries = (info or {}).get("entries") or []
     videos: List[VideoMeta] = []
@@ -136,10 +164,10 @@ def _format_date(entry: dict) -> str:
     return ""
 
 
-def run_backfill(limit: Optional[int]) -> None:
+def run_backfill(channel: str, limit: Optional[int]) -> None:
     """List the channel history and process each new video through the pipeline."""
     processed = load_processed_ids(PROCESSED_IDS_PATH)
-    videos = list_channel_videos(CHANNEL_ID, limit)
+    videos = list_channel_videos(channel, limit)
     if not videos:
         log.info("No videos to process; exiting")
         return
@@ -178,6 +206,15 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Only fetch the most recent N videos (default: all).",
     )
+    parser.add_argument(
+        "--channel",
+        type=str,
+        default=CHANNEL,
+        help=(
+            "Channel to fetch: a handle like '@peterdiamandis', a full channel "
+            "URL, or a UC... ID. Defaults to @peterdiamandis."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -185,9 +222,9 @@ def main() -> None:
     configure_logging()
     args = parse_args()
     log.info("Moonshots backfill starting")
-    log.info("Channel ID: %s", CHANNEL_ID)
+    log.info("Channel: %s", args.channel)
     log.info("Output dir: %s", OUTPUT_DIR)
-    run_backfill(args.limit)
+    run_backfill(args.channel, args.limit)
 
 
 if __name__ == "__main__":

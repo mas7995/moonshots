@@ -87,6 +87,16 @@ interrupted — already-saved episodes are skipped. After it finishes, your
 `transcripts/` folder is ready to upload. Run the hourly poller (`main.py`) afterward to
 keep it current going forward.
 
+**About rate-limiting:** YouTube limits how quickly you can pull transcripts. The tool
+paces itself (a few seconds between videos) and automatically retries with backoff when
+it gets rate-limited. If some videos still come back as `blocked/rate-limited` at the
+end, that's expected — they are **not** marked done, so just **re-run the same command in
+a few minutes** and it will pick them up. For large batches, a bigger gap helps:
+
+```bash
+python backfill.py --limit 100 --delay 5
+```
+
 ### Running the tests
 
 The speaker-detection and guest-extraction logic has an offline test suite:

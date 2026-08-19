@@ -9,7 +9,7 @@ place that decides how a video becomes a transcript file - no duplicated logic.
 import logging
 from typing import Set
 
-from fetcher import VideoMeta, fetch_transcript
+from fetcher import TransientTranscriptError, VideoMeta, fetch_transcript
 from processor import detect_guest_from_text, extract_primary_guest, tag_transcript
 from storage import write_transcript_file
 
@@ -17,8 +17,9 @@ log = logging.getLogger("moonshots.pipeline")
 
 # Possible outcomes of processing a single video.
 WRITTEN = "written"          # transcript fetched, tagged, and saved
-NO_TRANSCRIPT = "no_transcript"  # no captions available (still mark as processed)
+NO_TRANSCRIPT = "no_transcript"  # genuinely no captions (mark as processed)
 FAILED = "failed"            # write failed; do NOT mark processed, retry later
+FETCH_ERROR = "fetch_error"  # rate-limited/blocked; do NOT mark processed, retry later
 
 
 def process_video(meta: VideoMeta, output_dir: str, processed: Set[str]) -> str:
@@ -31,8 +32,19 @@ def process_video(meta: VideoMeta, output_dir: str, processed: Set[str]) -> str:
     """
     log.info("Processing video %s - '%s'", meta.video_id, meta.title)
 
-    # Pull captions. A missing transcript is a normal, expected case.
-    chunks = fetch_transcript(meta.video_id)
+    # Pull captions. Three cases:
+    #  - success -> chunks
+    #  - genuinely no captions -> None (mark processed so we skip it in future)
+    #  - rate-limited/blocked -> TransientTranscriptError (leave for a later run)
+    try:
+        chunks = fetch_transcript(meta.video_id)
+    except TransientTranscriptError:
+        log.warning(
+            "Transient fetch failure for %s; leaving it UNPROCESSED to retry next run",
+            meta.video_id,
+        )
+        return FETCH_ERROR
+
     if chunks is None:
         log.warning("No transcript for %s; marking processed so we don't retry it", meta.video_id)
         processed.add(meta.video_id)

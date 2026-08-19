@@ -25,6 +25,7 @@ import argparse
 import logging
 import os
 import sys
+import time
 from typing import List, Optional
 
 # Optional .env support for local runs (mirrors main.py).
@@ -36,7 +37,7 @@ except ImportError:
     pass
 
 from fetcher import VideoMeta
-from pipeline import NO_TRANSCRIPT, WRITTEN, process_video
+from pipeline import FETCH_ERROR, NO_TRANSCRIPT, WRITTEN, process_video
 from storage import load_processed_ids, save_processed_ids
 
 # yt-dlp is only needed for backfill, so we import it lazily-friendly here and give
@@ -164,7 +165,7 @@ def _format_date(entry: dict) -> str:
     return ""
 
 
-def run_backfill(channel: str, limit: Optional[int]) -> None:
+def run_backfill(channel: str, limit: Optional[int], delay: float) -> None:
     """List the channel history and process each new video through the pipeline."""
     processed = load_processed_ids(PROCESSED_IDS_PATH)
     videos = list_channel_videos(channel, limit)
@@ -172,27 +173,43 @@ def run_backfill(channel: str, limit: Optional[int]) -> None:
         log.info("No videos to process; exiting")
         return
 
-    written = skipped_existing = no_transcript = 0
-    for meta in videos:
+    written = skipped_existing = no_transcript = blocked = 0
+    for index, meta in enumerate(videos):
         if meta.video_id in processed:
             skipped_existing += 1
             continue
+
+        # Space out requests so YouTube is less likely to rate-limit us. We pause
+        # BEFORE each fetch (except the first) rather than after, so we don't sleep
+        # needlessly at the end.
+        if delay > 0 and (written + no_transcript + blocked) > 0:
+            time.sleep(delay)
 
         outcome = process_video(meta, OUTPUT_DIR, processed)
         if outcome == WRITTEN:
             written += 1
         elif outcome == NO_TRANSCRIPT:
             no_transcript += 1
+        elif outcome == FETCH_ERROR:
+            blocked += 1
 
         # Save after every video so a long backfill is resumable if interrupted.
         save_processed_ids(PROCESSED_IDS_PATH, processed)
 
     log.info(
-        "Backfill complete: %d written, %d had no transcript, %d already existed",
+        "Backfill complete: %d written, %d had no captions, %d blocked/rate-limited "
+        "(will retry on next run), %d already existed",
         written,
         no_transcript,
+        blocked,
         skipped_existing,
     )
+    if blocked:
+        log.info(
+            "Tip: %d videos were rate-limited. Re-run this command in a few minutes to "
+            "pick them up, or add a larger --delay (e.g. --delay 5).",
+            blocked,
+        )
 
 
 def parse_args() -> argparse.Namespace:
@@ -215,6 +232,12 @@ def parse_args() -> argparse.Namespace:
             "URL, or a UC... ID. Defaults to @peterdiamandis."
         ),
     )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=float(os.environ.get("REQUEST_DELAY", "3")),
+        help="Seconds to wait between transcript fetches, to avoid rate-limiting (default: 3).",
+    )
     return parser.parse_args()
 
 
@@ -224,7 +247,8 @@ def main() -> None:
     log.info("Moonshots backfill starting")
     log.info("Channel: %s", args.channel)
     log.info("Output dir: %s", OUTPUT_DIR)
-    run_backfill(args.channel, args.limit)
+    log.info("Delay between fetches: %.1fs", args.delay)
+    run_backfill(args.channel, args.limit, args.delay)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
 # HTTP client used to download the YouTube RSS feed.
 requests>=2.31,<3.0
 
-# Pulls video captions/transcripts by video ID.
-youtube-transcript-api>=0.6.2,<1.0
+# Pulls video captions/transcripts by video ID. v1.x is required - older 0.6.x
+# versions hit YouTube's changed caption endpoint and return empty responses.
+youtube-transcript-api>=1.0,<2.0
 
 # Optional: loads a local .env file during development. Not required in production.
 python-dotenv>=1.0,<2.0

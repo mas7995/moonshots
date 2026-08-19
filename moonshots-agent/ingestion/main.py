@@ -39,7 +39,7 @@ from storage import load_processed_ids, save_processed_ids
 # ---------------------------------------------------------------------------
 
 # Peter Diamandis / Moonshots channel feed. Override CHANNEL_ID to point elsewhere.
-DEFAULT_CHANNEL_ID = "UCDtmlCB1GaFaMmhEMQOmMUg"
+DEFAULT_CHANNEL_ID = "UCvxm0qTrGN_1LMYgUaftWyQ"
 CHANNEL_ID = os.environ.get("CHANNEL_ID", DEFAULT_CHANNEL_ID)
 FEED_URL = os.environ.get(
     "FEED_URL",

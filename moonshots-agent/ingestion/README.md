@@ -169,7 +169,7 @@ https://www.youtube.com/feeds/videos.xml?channel_id=CHANNEL_ID
 For Peter Diamandis's channel, that is:
 
 ```
-https://www.youtube.com/feeds/videos.xml?channel_id=UCDtmlCB1GaFaMmhEMQOmMUg
+https://www.youtube.com/feeds/videos.xml?channel_id=UCvxm0qTrGN_1LMYgUaftWyQ
 ```
 
 Just swap in a different `channel_id` to watch another channel. The agent builds this
@@ -224,13 +224,13 @@ large and growing, so **you may not be able to upload every episode at once.**
 You were given this channel feed:
 
 ```
-https://www.youtube.com/feeds/videos.xml?channel_id=UCDtmlCB1GaFaMmhEMQOmMUg
+https://www.youtube.com/feeds/videos.xml?channel_id=UCvxm0qTrGN_1LMYgUaftWyQ
 ```
 
 The part after `channel_id=` **is** the channel ID:
 
 ```
-UCDtmlCB1GaFaMmhEMQOmMUg
+UCvxm0qTrGN_1LMYgUaftWyQ
 ```
 
 If you ever need to find a channel ID from a normal YouTube page:

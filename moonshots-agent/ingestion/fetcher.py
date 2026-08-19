@@ -140,8 +140,8 @@ _TRANSIENT_SIGNATURES = (
 def fetch_transcript(
     video_id: str,
     languages: Optional[List[str]] = None,
-    max_retries: int = 4,
-    base_delay: float = 3.0,
+    max_retries: int = 2,
+    base_delay: float = 8.0,
 ) -> Optional[List[dict]]:
     """
     Pull the transcript for one video, with retry/backoff on rate-limiting.

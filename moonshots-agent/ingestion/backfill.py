@@ -24,9 +24,15 @@ episodes are skipped, and you can stop/restart without redoing work.
 import argparse
 import logging
 import os
+import random
 import sys
 import time
 from typing import List, Optional
+
+# If this many videos in a row come back blocked/rate-limited, we stop the whole
+# run rather than keep hammering YouTube (which only deepens the block). The user
+# can wait a while and re-run to resume where it left off.
+MAX_CONSECUTIVE_BLOCKS = 3
 
 # Optional .env support for local runs (mirrors main.py).
 try:
@@ -174,6 +180,7 @@ def run_backfill(channel: str, limit: Optional[int], delay: float) -> None:
         return
 
     written = skipped_existing = no_transcript = blocked = 0
+    consecutive_blocks = 0
     for index, meta in enumerate(videos):
         if meta.video_id in processed:
             skipped_existing += 1
@@ -181,20 +188,35 @@ def run_backfill(channel: str, limit: Optional[int], delay: float) -> None:
 
         # Space out requests so YouTube is less likely to rate-limit us. We pause
         # BEFORE each fetch (except the first) rather than after, so we don't sleep
-        # needlessly at the end.
+        # needlessly at the end. A little random jitter makes the timing look less
+        # robotic, which helps avoid detection.
         if delay > 0 and (written + no_transcript + blocked) > 0:
-            time.sleep(delay)
+            time.sleep(delay + random.uniform(0, delay * 0.5))
 
         outcome = process_video(meta, OUTPUT_DIR, processed)
         if outcome == WRITTEN:
             written += 1
+            consecutive_blocks = 0
         elif outcome == NO_TRANSCRIPT:
             no_transcript += 1
+            consecutive_blocks = 0
         elif outcome == FETCH_ERROR:
             blocked += 1
+            consecutive_blocks += 1
 
         # Save after every video so a long backfill is resumable if interrupted.
         save_processed_ids(PROCESSED_IDS_PATH, processed)
+
+        # Circuit breaker: if we're getting blocked repeatedly, stop now. Continuing
+        # would only make YouTube's rate-limiting worse. The run is resumable, so the
+        # user can wait and re-run to pick up where this left off.
+        if consecutive_blocks >= MAX_CONSECUTIVE_BLOCKS:
+            log.error(
+                "Stopped early: %d videos in a row were blocked by YouTube. Your IP is "
+                "being rate-limited. Wait 30-60 minutes, then re-run to resume.",
+                consecutive_blocks,
+            )
+            break
 
     log.info(
         "Backfill complete: %d written, %d had no captions, %d blocked/rate-limited "
@@ -235,8 +257,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--delay",
         type=float,
-        default=float(os.environ.get("REQUEST_DELAY", "3")),
-        help="Seconds to wait between transcript fetches, to avoid rate-limiting (default: 3).",
+        default=float(os.environ.get("REQUEST_DELAY", "15")),
+        help="Seconds to wait between transcript fetches, to avoid rate-limiting "
+             "(default: 15; increase to 20-30 if you keep getting blocked).",
     )
     return parser.parse_args()
 
